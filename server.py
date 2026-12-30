@@ -175,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/health"):
             return self._send(200, {"ok": True, "service": "zolak-cyber",
-                                    "tools": ["nmap", "whatweb", "nikto", "sqlmap", "curl"]})
+                                    "tools": ["nmap", "whatweb", "sqlmap", "curl"]})
         return self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
@@ -200,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
         if err:
             return self._send(400, {"ok": False, "error": "invalid_url", "message": err})
 
-        allowed = ["nmap", "whatweb", "nikto", "sqlmap", "headers"]
+        allowed = ["nmap", "whatweb", "sqlmap", "headers"]
         req_actions = body.get("actions")
         if isinstance(req_actions, list) and req_actions:
             actions = [a for a in req_actions if a in allowed]

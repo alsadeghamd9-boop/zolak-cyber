@@ -7,7 +7,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     nmap \
     sqlmap \
     whatweb \
-    nikto \
     curl \
     ca-certificates \
     dnsutils \
