@@ -113,43 +113,55 @@ def run_cmd(cmd, timeout):
 
 
 def scan(url, actions):
-    results = {}
     u = urlparse(url)
     host = u.hostname
     base = f"{u.scheme}://{u.netloc}"
+    tasks = {}
 
     if "nmap" in actions:
-        results["nmap"] = run_cmd(
-            ["nmap", "-Pn", "-T4", "-sT", "--top-ports", "100", "--host-timeout", "25s", host],
-            timeout=30,
-        )
+        tasks["nmap"] = (["nmap", "-Pn", "-T4", "-sT", "--top-ports", "100", "--host-timeout", "25s", host], 30)
     if "whatweb" in actions:
-        results["whatweb"] = run_cmd(
-            ["whatweb", "-a", "1", "--no-errors", "--color=never", url],
-            timeout=25,
-        )
+        tasks["whatweb"] = (["whatweb", "-a", "1", "--no-errors", "--color=never", url], 25)
     if "nikto" in actions:
-        results["nikto"] = run_cmd(
-            ["nikto", "-h", base, "-nointeractive", "-maxtime", "25s", "-timeout", "5"],
-            timeout=35,
-        )
+        tasks["nikto"] = (["perl", "/opt/nikto/program/nikto.pl", "-h", base, "-nointeractive", "-maxtime", "25s", "-timeout", "5"], 35)
+    if "nuclei" in actions:
+        tasks["nuclei"] = (["nuclei", "-u", url, "-silent", "-no-color", "-timeout", "5", "-retries", "0",
+                            "-disable-update-check", "-severity", "low,medium,high,critical",
+                            "-t", "/opt/nuclei-templates/http"], 45)
+    if "dalfox" in actions:
+        tasks["dalfox"] = (["dalfox", "url", url, "--silence", "--no-color", "--timeout", "5", "--worker", "2"], 35)
+    if "xsstrike" in actions:
+        tasks["xsstrike"] = (["python3", "/opt/XSStrike/xsstrike.py", "-u", url, "--skip", "--timeout", "8"], 35)
+    if "commix" in actions:
+        tasks["commix"] = (["python3", "/opt/commix/commix.py", "--url=" + url, "--batch", "--level=1", "--timeout", "8"], 40)
     if "sqlmap" in actions:
         if "?" not in url:
-            results["sqlmap"] = {"ok": False, "timedOut": False, "exitCode": None,
-                                 "output": "sqlmap يحتاج رابط فيه باراميتر (مثلاً https://site.com/page?id=1).", "durationMs": 0}
+            tasks["sqlmap"] = (None, 0)
         else:
-            results["sqlmap"] = run_cmd(
-                ["sqlmap", "-u", url, "--batch", "--smart", "--level=1", "--risk=1",
-                 "--timeout=8", "--retries=0", "--output-dir=/tmp/sqlmap", "--flush-session"],
-                timeout=45,
-            )
+            tasks["sqlmap"] = (["sqlmap", "-u", url, "--batch", "--smart", "--level=1", "--risk=1",
+                                "--timeout=8", "--retries=0", "--output-dir=/tmp/sqlmap", "--flush-session"], 45)
     if "headers" in actions:
-        results["curl"] = run_cmd(
-            ["curl", "-sS", "-I", "-L", "--max-time", "15", "-A", "ZolakSecurityCheck/1.0", url],
-            timeout=20,
-        )
-    return results
+        tasks["curl"] = (["curl", "-sS", "-I", "-L", "--max-time", "15", "-A", "ZolakSecurityCheck/1.0", url], 20)
 
+    results = {}
+    todo = []
+    for name, (cmd, timeout) in tasks.items():
+        if cmd is None:
+            results[name] = {"ok": False, "timedOut": False, "exitCode": None,
+                             "output": "sqlmap يحتاج رابط فيه باراميتر (مثلاً https://site.com/page?id=1).", "durationMs": 0}
+        else:
+            todo.append((name, cmd, timeout))
+
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(todo))) as ex:
+            futs = {ex.submit(run_cmd, cmd, timeout): name for name, cmd, timeout in todo}
+            for fut, name in futs.items():
+                try:
+                    results[name] = fut.result()
+                except Exception as e:
+                    results[name] = {"ok": False, "timedOut": False, "exitCode": None, "output": "خطأ: " + str(e)[:200], "durationMs": 0}
+    return results
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
@@ -175,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/health"):
             return self._send(200, {"ok": True, "service": "zolak-cyber",
-                                    "tools": ["nmap", "whatweb", "sqlmap", "curl"]})
+                                    "tools": ["nmap", "whatweb", "sqlmap", "curl", "nikto", "nuclei", "dalfox", "xsstrike", "commix"]})
         return self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
@@ -200,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
         if err:
             return self._send(400, {"ok": False, "error": "invalid_url", "message": err})
 
-        allowed = ["nmap", "whatweb", "sqlmap", "headers"]
+        allowed = ["nmap", "whatweb", "sqlmap", "headers", "nikto", "nuclei", "dalfox", "xsstrike", "commix"]
         req_actions = body.get("actions")
         if isinstance(req_actions, list) and req_actions:
             actions = [a for a in req_actions if a in allowed]
