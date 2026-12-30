@@ -125,11 +125,12 @@ def scan(url, actions):
     if "nikto" in actions:
         tasks["nikto"] = (["perl", "/opt/nikto/program/nikto.pl", "-h", base, "-nointeractive", "-maxtime", "25s", "-timeout", "5"], 35)
     if "nuclei" in actions:
-        tasks["nuclei"] = (["nuclei", "-u", url, "-silent", "-no-color", "-timeout", "5", "-retries", "0",
+        tasks["nuclei"] = (["nuclei", "-u", url, "-silent", "-no-color", "-timeout", "5", "-retries", "0", "-c", "10",
                             "-disable-update-check", "-severity", "low,medium,high,critical",
-                            "-t", "/opt/nuclei-templates/http"], 45)
+                            "-t", "/opt/nuclei-templates/http/vulnerabilities",
+                            "-t", "/opt/nuclei-templates/http/default-logins"], 35)
     if "dalfox" in actions:
-        tasks["dalfox"] = (["dalfox", "url", url, "--silence", "--no-color", "--timeout", "5", "--worker", "2"], 35)
+        tasks["dalfox"] = (["dalfox", "url", url, "--silence", "--no-color", "--timeout", "5", "--workers", "2"], 35)
     if "xsstrike" in actions:
         tasks["xsstrike"] = (["python3", "/opt/XSStrike/xsstrike.py", "-u", url, "--skip", "--timeout", "8"], 35)
     if "commix" in actions:

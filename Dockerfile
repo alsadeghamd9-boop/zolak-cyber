@@ -16,6 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     perl \
     libwww-perl \
     libnet-ssleay-perl \
+    libxml-writer-perl \
+    libjson-perl \
     && rm -rf /var/lib/apt/lists/*
 
 # Nuclei (template-based vulnerability scanner)
