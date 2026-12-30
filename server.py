@@ -123,24 +123,23 @@ def scan(url, actions):
     if "whatweb" in actions:
         tasks["whatweb"] = (["whatweb", "-a", "1", "--no-errors", "--color=never", url], 45)
     if "nikto" in actions:
-        tasks["nikto"] = (["perl", "/opt/nikto/program/nikto.pl", "-h", base, "-nointeractive", "-maxtime", "100s", "-timeout", "10"], 110)
+        tasks["nikto"] = (["perl", "/opt/nikto/program/nikto.pl", "-h", base, "-nointeractive", "-maxtime", "55s", "-timeout", "8"], 65)
     if "nuclei" in actions:
-        tasks["nuclei"] = (["nuclei", "-u", url, "-silent", "-no-color", "-timeout", "8", "-retries", "0", "-c", "5",
-                            "-disable-update-check", "-severity", "low,medium,high,critical",
-                            "-t", "/opt/nuclei-templates/http/vulnerabilities",
-                            "-t", "/opt/nuclei-templates/http/default-logins"], 180)
+        tasks["nuclei"] = (["nuclei", "-u", url, "-silent", "-no-color", "-timeout", "5", "-retries", "0", "-c", "5",
+                            "-disable-update-check", "-severity", "medium,high,critical",
+                            "-t", "/opt/nuclei-templates/http/default-logins"], 55)
     if "dalfox" in actions:
-        tasks["dalfox"] = (["dalfox", "url", url, "--silence", "--no-color", "--timeout", "10", "--workers", "2"], 120)
+        tasks["dalfox"] = (["dalfox", "url", url, "--silence", "--no-color", "--timeout", "6", "--workers", "2"], 60)
     if "xsstrike" in actions:
-        tasks["xsstrike"] = (["python3", "/opt/XSStrike/xsstrike.py", "-u", url, "--skip", "--timeout", "10"], 120)
+        tasks["xsstrike"] = (["python3", "/opt/XSStrike/xsstrike.py", "-u", url, "--skip", "--timeout", "6"], 60)
     if "commix" in actions:
-        tasks["commix"] = (["python3", "/opt/commix/commix.py", "--url=" + url, "--batch", "--level=1", "--timeout", "15"], 150)
+        tasks["commix"] = (["python3", "/opt/commix/commix.py", "--url=" + url, "--batch", "--level=1", "--timeout", "8"], 85)
     if "sqlmap" in actions:
         if "?" not in url:
             tasks["sqlmap"] = (None, 0)
         else:
             tasks["sqlmap"] = (["sqlmap", "-u", url, "--batch", "--smart", "--level=1", "--risk=1",
-                                "--timeout=15", "--retries=0", "--output-dir=/tmp/sqlmap", "--flush-session"], 240)
+                                "--timeout=8", "--retries=0", "--output-dir=/tmp/sqlmap", "--flush-session"], 130)
     if "headers" in actions:
         tasks["curl"] = (["curl", "-sS", "-I", "-L", "--max-time", "20", "-A", "ZolakSecurityCheck/1.0", url], 25)
 

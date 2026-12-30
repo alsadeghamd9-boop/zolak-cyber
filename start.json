@@ -1,0 +1,1 @@
+{"ok": true, "jobId": "j179862686542739", "status": "running", "url": "https://zolak-ai-wine.vercel.app", "actions": ["nmap", "whatweb", "headers", "nikto", "nuclei", "dalfox", "xsstrike", "commix"], "message": "الفحص اشتغل في الخلفية. اسأل عن النتيجة بعد شوية."}
