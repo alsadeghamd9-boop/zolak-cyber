@@ -119,29 +119,30 @@ def scan(url, actions):
     tasks = {}
 
     if "nmap" in actions:
-        tasks["nmap"] = (["nmap", "-Pn", "-T4", "-sT", "--top-ports", "100", "--host-timeout", "25s", host], 30)
+        tasks["nmap"] = (["nmap", "-Pn", "-T4", "-sT", "--top-ports", "100", "--host-timeout", "50s", host], 60)
     if "whatweb" in actions:
-        tasks["whatweb"] = (["whatweb", "-a", "1", "--no-errors", "--color=never", url], 25)
+        tasks["whatweb"] = (["whatweb", "-a", "1", "--no-errors", "--color=never", url], 45)
     if "nikto" in actions:
-        tasks["nikto"] = (["perl", "/opt/nikto/program/nikto.pl", "-h", base, "-nointeractive", "-maxtime", "25s", "-timeout", "5"], 35)
+        tasks["nikto"] = (["perl", "/opt/nikto/program/nikto.pl", "-h", base, "-nointeractive", "-maxtime", "100s", "-timeout", "10"], 110)
     if "nuclei" in actions:
-        tasks["nuclei"] = (["nuclei", "-u", url, "-silent", "-no-color", "-timeout", "4", "-retries", "0", "-c", "5",
-                            "-disable-update-check", "-severity", "medium,high,critical",
-                            "-t", "/opt/nuclei-templates/http/default-logins"], 25)
+        tasks["nuclei"] = (["nuclei", "-u", url, "-silent", "-no-color", "-timeout", "8", "-retries", "0", "-c", "5",
+                            "-disable-update-check", "-severity", "low,medium,high,critical",
+                            "-t", "/opt/nuclei-templates/http/vulnerabilities",
+                            "-t", "/opt/nuclei-templates/http/default-logins"], 180)
     if "dalfox" in actions:
-        tasks["dalfox"] = (["dalfox", "url", url, "--silence", "--no-color", "--timeout", "5", "--workers", "2"], 35)
+        tasks["dalfox"] = (["dalfox", "url", url, "--silence", "--no-color", "--timeout", "10", "--workers", "2"], 120)
     if "xsstrike" in actions:
-        tasks["xsstrike"] = (["python3", "/opt/XSStrike/xsstrike.py", "-u", url, "--skip", "--timeout", "8"], 35)
+        tasks["xsstrike"] = (["python3", "/opt/XSStrike/xsstrike.py", "-u", url, "--skip", "--timeout", "10"], 120)
     if "commix" in actions:
-        tasks["commix"] = (["python3", "/opt/commix/commix.py", "--url=" + url, "--batch", "--level=1", "--timeout", "8"], 40)
+        tasks["commix"] = (["python3", "/opt/commix/commix.py", "--url=" + url, "--batch", "--level=1", "--timeout", "15"], 150)
     if "sqlmap" in actions:
         if "?" not in url:
             tasks["sqlmap"] = (None, 0)
         else:
             tasks["sqlmap"] = (["sqlmap", "-u", url, "--batch", "--smart", "--level=1", "--risk=1",
-                                "--timeout=8", "--retries=0", "--output-dir=/tmp/sqlmap", "--flush-session"], 45)
+                                "--timeout=15", "--retries=0", "--output-dir=/tmp/sqlmap", "--flush-session"], 240)
     if "headers" in actions:
-        tasks["curl"] = (["curl", "-sS", "-I", "-L", "--max-time", "15", "-A", "ZolakSecurityCheck/1.0", url], 20)
+        tasks["curl"] = (["curl", "-sS", "-I", "-L", "--max-time", "20", "-A", "ZolakSecurityCheck/1.0", url], 25)
 
     results = {}
     todo = []
@@ -162,6 +163,52 @@ def scan(url, actions):
                 except Exception as e:
                     results[name] = {"ok": False, "timedOut": False, "exitCode": None, "output": "خطأ: " + str(e)[:200], "durationMs": 0}
     return results
+
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+JOBS_BY_UID = {}
+
+
+def job_public(job):
+    return {k: job[k] for k in ("jobId", "status", "url", "actions", "createdAt", "finishedAt", "durationMs", "results", "error") if k in job}
+
+
+def start_job(url, actions, key):
+    job_id = "j" + str(int(time.time() * 1000)) + str(int(time.time() * 1000) % 97)
+    job = {"jobId": job_id, "status": "running", "url": url, "actions": actions, "uid": key,
+           "createdAt": int(time.time() * 1000), "results": None}
+    with JOBS_LOCK:
+        JOBS[job_id] = job
+        JOBS_BY_UID[key] = job_id
+        if len(JOBS) > 200:
+            old = sorted(JOBS.values(), key=lambda j: j.get("createdAt", 0))[:50]
+            for j in old:
+                JOBS.pop(j["jobId"], None)
+
+    def run():
+        started = time.time()
+        try:
+            results = scan(url, actions)
+            with JOBS_LOCK:
+                j = JOBS.get(job_id)
+                if j:
+                    j["status"] = "done"
+                    j["results"] = results
+                    j["finishedAt"] = int(time.time() * 1000)
+                    j["durationMs"] = int((time.time() - started) * 1000)
+                    j["note"] = "فحص مصرح به فقط. النتائج من أدوات حقيقية على السيرفر."
+        except Exception as e:
+            with JOBS_LOCK:
+                j = JOBS.get(job_id)
+                if j:
+                    j["status"] = "error"
+                    j["error"] = str(e)[:300]
+                    j["finishedAt"] = int(time.time() * 1000)
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return job_id
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
@@ -188,10 +235,25 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/health"):
             return self._send(200, {"ok": True, "service": "zolak-cyber",
                                     "tools": ["nmap", "whatweb", "sqlmap", "curl", "nikto", "nuclei", "dalfox", "xsstrike", "commix"]})
+        if self.path.startswith("/scan/status"):
+            if not self._authorized():
+                return self._send(401, {"ok": False, "error": "unauthorized"})
+            from urllib.parse import parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            jid = (q.get("jobId") or [""])[0]
+            uid = (q.get("uid") or [""])[0][:80]
+            with JOBS_LOCK:
+                if not jid and uid:
+                    jid = JOBS_BY_UID.get(uid, "")
+                job = JOBS.get(jid)
+                if not job or (uid and job.get("uid") != uid and job.get("uid") != self.client_address[0]):
+                    return self._send(404, {"ok": False, "error": "not_found"})
+                out = job_public(job)
+            return self._send(200, {"ok": True, **out})
         return self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):
-        if not self.path.startswith("/scan"):
+        if not (self.path.startswith("/scan/start") or self.path == "/scan"):
             return self._send(404, {"ok": False, "error": "not_found"})
         if not self._authorized():
             return self._send(401, {"ok": False, "error": "unauthorized"})
@@ -222,18 +284,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": "no_actions"})
 
         key = str(body.get("uid") or self.client_address[0])[:80]
-        now = time.time()
-        with _rate_lock:
-            prev = _last_run.get(key, 0)
-            if now - prev < RATE_WINDOW:
-                wait = int(RATE_WINDOW - (now - prev)) + 1
-                return self._send(429, {"ok": False, "error": "rate_limited", "retryAfterSec": wait})
-            _last_run[key] = now
-            if len(_last_run) > 5000:
-                for k, t in list(_last_run.items()):
-                    if now - t > RATE_WINDOW:
-                        _last_run.pop(k, None)
+        is_owner = body.get("owner") is True
+        if not is_owner:
+            now = time.time()
+            with _rate_lock:
+                prev = _last_run.get(key, 0)
+                if now - prev < RATE_WINDOW:
+                    wait = int(RATE_WINDOW - (now - prev)) + 1
+                    return self._send(429, {"ok": False, "error": "rate_limited", "retryAfterSec": wait})
+                _last_run[key] = now
+                if len(_last_run) > 5000:
+                    for k, t in list(_last_run.items()):
+                        if now - t > RATE_WINDOW:
+                            _last_run.pop(k, None)
 
+        if self.path.startswith("/scan/start"):
+            job_id = start_job(url, actions, key)
+            return self._send(202, {"ok": True, "jobId": job_id, "status": "running", "url": url,
+                                    "actions": actions, "message": "الفحص اشتغل في الخلفية. اسأل عن النتيجة بعد شوية."})
         started = time.time()
         try:
             results = scan(url, actions)

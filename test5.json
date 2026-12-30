@@ -1,0 +1,1 @@
+{"ok": true, "url": "https://zolak-ai-wine.vercel.app", "actions": ["nuclei"], "results": {"nuclei": {"ok": true, "timedOut": false, "exitCode": 0, "output": "", "durationMs": 13873}}, "durationMs": 13882, "note": "فحص مصرح به فقط. النتائج من أدوات حقيقية على السيرفر."}
